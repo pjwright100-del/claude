@@ -27,6 +27,36 @@ def num(v):
     try: return int(float(v)) if v not in (None, '', 'null') else None
     except (TypeError, ValueError): return None
 
+def write_sheet(rows, markets, out_xlsx, country, sources, intro):
+    """Write the country sheet; rows already in out_xlsx for other markets are kept."""
+    if os.path.exists(out_xlsx):
+        for r in load_workbook(out_xlsx)['Attendance sources'].iter_rows(min_row=2, values_only=True):
+            if r[0] not in markets: rows.append(list(r))
+    rows.sort(key=lambda r: (r[0], -(r[5] or -1), r[1]))
+    wb = Workbook(); ws = wb.active; ws.title = 'Attendance sources'
+    for j, (h, w) in enumerate(zip(H, W), 1):
+        c = ws.cell(row=1, column=j, value=h); c.font = Font(name='Arial', bold=True, color='FFFFFF'); c.fill = PatternFill('solid', fgColor=BLUE)
+        ws.column_dimensions[get_column_letter(j)].width = w
+    for i, r in enumerate(rows, 2):
+        for j, v in enumerate(r, 1):
+            c = ws.cell(row=i, column=j, value=v); c.font = Font(name='Arial')
+            if j == 6 and v: c.number_format = '#,##0'
+            if j == 10 and v: c.hyperlink = v; c.font = Font(name='Arial', color=BLUE, underline='single')
+    ws.freeze_panes = 'C2'; ws.auto_filter.ref = f"A1:L{len(rows) + 1}"
+    a = wb.create_sheet('About')
+    lines = [f'Prospect attendance sources: {country} prospects',
+             intro,
+             'Rules given to the researchers: record only a figure a source explicitly states for that organization; never estimate. Prefer figures from 2022 onward; older figures are kept when they are the latest published (see Year).',
+             f'Typical sources: {sources}',
+             'Confidence: high = official or primary source; medium = reputable secondary source; low = indirect or dated source, or a figure carried over from earlier research without a recorded source.',
+             'Band: the same attendance bands used in Salesforce and on the dashboard.',
+             'Source = "No published figure found": researched, but no figure is published.']
+    for i, t in enumerate(lines, 1):
+        c = a.cell(row=i, column=1, value=t); c.font = Font(name='Arial', bold=(i == 1), size=13 if i == 1 else 11); c.alignment = Alignment(wrap_text=True, vertical='top')
+    a.column_dimensions['A'].width = 120
+    wb.save(out_xlsx)
+    return len(rows)
+
 def main(data_path, rdir, country, out_xlsx, sources):
     d = json.load(open(data_path, encoding='utf-8'))
     P = {k: i for i, k in enumerate(d['pf'])}
@@ -56,33 +86,9 @@ def main(data_path, rdir, country, out_xlsx, sources):
         rows.append([it['market'].split('|')[0], it['name'], it['city'], country, it['website'], att, band(att) if att else '', yr if att else '',
                      src if att else ('Not yet researched' if pending else 'No published figure found'), url if att else '', conf if att else '', note])
     json.dump(d, open(data_path, 'w', encoding='utf-8'), ensure_ascii=False)
-    if os.path.exists(out_xlsx):
-        for r in load_workbook(out_xlsx)['Attendance sources'].iter_rows(min_row=2, values_only=True):
-            if r[0] not in markets: rows.append(list(r))
-    rows.sort(key=lambda r: (r[0], -(r[5] or -1), r[1]))
-    wb = Workbook(); ws = wb.active; ws.title = 'Attendance sources'
-    for j, (h, w) in enumerate(zip(H, W), 1):
-        c = ws.cell(row=1, column=j, value=h); c.font = Font(name='Arial', bold=True, color='FFFFFF'); c.fill = PatternFill('solid', fgColor=BLUE)
-        ws.column_dimensions[get_column_letter(j)].width = w
-    for i, r in enumerate(rows, 2):
-        for j, v in enumerate(r, 1):
-            c = ws.cell(row=i, column=j, value=v); c.font = Font(name='Arial')
-            if j == 6 and v: c.number_format = '#,##0'
-            if j == 10 and v: c.hyperlink = v; c.font = Font(name='Arial', color=BLUE, underline='single')
-    ws.freeze_panes = 'C2'; ws.auto_filter.ref = f"A1:L{len(rows) + 1}"
-    a = wb.create_sheet('About')
-    lines = [f'Prospect attendance sources: {country} prospects',
-             f'Research pass: December 2026, web research by Claude research agents, one row per {country} prospect on the Metro Market Snapshot dashboard.',
-             'Rules given to the researchers: record only a figure a source explicitly states for that organization; never estimate. Prefer figures from 2022 onward; older figures are kept when they are the latest published (see Year).',
-             f'Typical sources: {sources}',
-             'Confidence: high = official or primary source; medium = reputable secondary source; low = indirect or dated source, or a figure carried over from earlier research without a recorded source.',
-             'Band: the same attendance bands used in Salesforce and on the dashboard.',
-             'Source = "No published figure found": researched, but no figure is published.']
-    for i, t in enumerate(lines, 1):
-        c = a.cell(row=i, column=1, value=t); c.font = Font(name='Arial', bold=(i == 1), size=13 if i == 1 else 11); c.alignment = Alignment(wrap_text=True, vertical='top')
-    a.column_dimensions['A'].width = 120
-    wb.save(out_xlsx)
-    print(stats, '| sheet rows', len(rows))
+    n = write_sheet(rows, markets, out_xlsx, country, sources,
+                    f'Research pass: December 2026, web research by Claude research agents, one row per {country} prospect on the Metro Market Snapshot dashboard.')
+    print(stats, '| sheet rows', n)
 
 if __name__ == '__main__':
     if len(sys.argv) != 6: sys.exit(__doc__)
